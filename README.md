@@ -1,4 +1,4 @@
-# rezmyt — YouTube Summary Tool v2.2
+# rezmyt — YouTube Summary Tool v2.3
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -14,6 +14,8 @@
 - Saves video URL as clickable link in all summaries
 - Creates rich metadata (`_info.json`)
 - Fully local (powered by llama.cpp)
+- Auto-detects a healthy `llama-server` on **8000** then **8080**
+- Fails hard (non-zero exit) if the server or summaries fail — no fake success
 
 ## Prerequisites
 
@@ -68,31 +70,19 @@ Note: if the llama-server is already running it won't be stopped by rezmyt.
 ```bash
 rezmyt() {
     local project_dir="$HOME/Projets/summarize-youtube-video"
-    
-    # Check if venv exists
-    if [[ ! -d "$project_dir/venv" ]]; then
-        echo "❌ Virtual environment not found for summarize-youtube-video."
-        echo "   Please create it with:"
-        echo "   cd $project_dir && python3 -m venv venv && source venv/bin/activate && pip install -e ."
-        return 1
-    fi
-
-    # Run in a clean subshell
-    (
-        cd "$project_dir"
-        source venv/bin/activate
-        command rezmyt "$@"
-    )
+    cd "$project_dir"
+    source venv/bin/activate
+    summarize-youtube-video "$@"
 }
 ```
 
 > After adding the alias, run 
 ```bash
-source ~/.bashrc`
+source ~/.bashrc
 ```
 or 
 ```bash
-source ~/.zshrc`
+source ~/.zshrc
 ```
 (or restart your terminal).
 
