@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-rezmyt — YouTube Transcript + Local AI Summary (v2.3)
+rezmyt — YouTube Transcript + Local AI Summary (v2.4)
 """
 
 from __future__ import annotations
@@ -8,6 +8,8 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+
+from summarize_me_this_text.focus import ask_focus_theme, suggest_focus_label
 
 from summarize_youtube.server import LlamaServerError, LlamaServerSession
 from summarize_youtube.summarize import SummarizeError, generate_summaries
@@ -32,6 +34,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=["fr", "en"],
         default="fr",
         help="Language of the summary (default: fr)",
+    )
+    parser.add_argument(
+        "-f",
+        "--focus",
+        default=None,
+        help="Thematic focus for the summary (skip interactive ask)",
     )
     parser.add_argument(
         "-o",
@@ -63,9 +71,16 @@ def _save_summary(
     language: str,
     content: str,
     single_style: bool,
+    focus: str | None = None,
+    focus_label: str | None = None,
 ) -> Path:
-    suffix = " - Summary" if single_style else f" - {style.capitalize()} Summary"
+    theme_part = f" - {focus_label}" if focus_label else ""
+    if single_style:
+        suffix = f"{theme_part} - Summary"
+    else:
+        suffix = f"{theme_part} - {style.capitalize()} Summary"
     summary_file = transcript_file.with_name(f"{title}{suffix} ({language}).md")
+    focus_line = f"**Focus:** {focus}\n" if focus else ""
     header = f"""# Summary: {title}
 
 **Video:** [{title}]({url})
@@ -73,7 +88,7 @@ def _save_summary(
 
 **Style:** {style}
 **Language:** {language}
-**Source:** {transcript_file.name}
+{focus_line}**Source:** {transcript_file.name}
 
 ---
 
@@ -101,6 +116,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"   Style   : {args.style} (single)")
     else:
         print("   Style   : ALL 3 (detailed + structured + bullets)")
+
+    # Ask focus immediately — before transcript / server wait
+    focus = ask_focus_theme(args.focus)
+    if focus:
+        print(f"🎯 Focus: {focus}")
     print()
 
     # 1. Transcript
@@ -129,6 +149,14 @@ def main(argv: list[str] | None = None) -> int:
 
     exit_code = 0
     try:
+        focus_label = None
+        if focus:
+            print("🏷️  Asking model for filename keywords...")
+            focus_label = suggest_focus_label(
+                focus, base_url=session.base_url, language=args.lang
+            )
+            print(f"   File label: {focus_label}")
+
         styles = (args.style,) if args.style else None
         label = args.style if args.style else "3 summaries (detailed + structured + bullets)"
         print(f"\n🤖 Generating {label}...")
@@ -141,6 +169,7 @@ def main(argv: list[str] | None = None) -> int:
                 language=args.lang,
                 base_url=session.base_url,
                 styles=styles,
+                focus=focus,
             )
         except SummarizeError as e:
             print(f"❌ {e}")
@@ -155,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
                 language=args.lang,
                 content=content,
                 single_style=bool(args.style),
+                focus=focus,
+                focus_label=focus_label,
             )
             print(f"✅ Saved → {path.name}")
 

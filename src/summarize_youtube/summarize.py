@@ -18,10 +18,11 @@ def generate_summaries(
     language: str,
     base_url: str,
     styles: Iterable[str] | None = None,
+    focus: str | None = None,
 ) -> Dict[str, str]:
     """
     Generate only the requested styles against a live OpenAI-compatible endpoint.
-    Delegates to LocalSummarizer (context-aware truncation included).
+    Delegates to LocalSummarizer (context-aware truncation + optional focus).
     Raises SummarizeError if any style fails.
     """
     wanted = tuple(styles) if styles is not None else DEFAULT_STYLES
@@ -31,5 +32,6 @@ def generate_summaries(
         title=title,
         language=language,
         styles=wanted,
+        focus=focus,
         raise_on_error=True,
     )

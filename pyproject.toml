@@ -1,6 +1,6 @@
 [project]
 name = "summarize-youtube-video"
-version = "2.3.0"
+version = "2.4.0"
 description = "Fetch clean YouTube transcripts and generate local AI summaries"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -1,4 +1,4 @@
-# rezmyt — YouTube Summary Tool v2.3
+# rezmyt — YouTube Summary Tool v2.4
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -11,6 +11,8 @@
 - Downloads clean YouTube transcripts (with timestamps in raw JSON)
 - Generates **3 summaries by default** (Detailed + Structured + Bullets)
 - Option to generate a single style with `--style`
+- Optional **thematic focus** asked right after the URL (before transcript/server)
+- Model invents a short **1–3 word filename label** when a focus is set
 - Saves video URL as clickable link in all summaries
 - Creates rich metadata (`_info.json`)
 - Fully local (powered by llama.cpp)
@@ -52,7 +54,24 @@ rezmyt
 rezmyt https://youtu.be/v4F1gFy-hqg
 rezmyt https://youtu.be/v4F1gFy-hqg -s bullets
 rezmyt https://youtu.be/v4F1gFy-hqg -s detailed -l en
+rezmyt https://youtu.be/v4F1gFy-hqg -f "impact de l'IA sur le travail"
 ```
+
+### Thematic focus
+
+Right after the URL (before transcript download / server start), rezmyt asks:
+
+> 🎯 If you want to Focus on a particular point, write it here. (Optional. leave empty to skip to broad summaries)
+
+- **Enter** empty → classic full summary (all topics)
+- Text → the model summarizes **only** that theme
+- With a focus, the model also invents a short 1–3 word label used in filenames
+
+Example focused filenames:
+
+- `{title} - IA emploi - Detailed Summary (fr).md`
+- `{title} - IA emploi - Structured Summary (fr).md`
+- `{title} - IA emploi - Bullets Summary (fr).md`
 
 ### Options
 
@@ -61,8 +80,11 @@ rezmyt https://youtu.be/v4F1gFy-hqg -s detailed -l en
 | `URL`            | YouTube URL (positional or interactive) |
 | `-s, --style`    | Summary style. If omitted → generates **3 versions** |
 | `-l, --lang`     | Language (`fr` or `en`, default: `fr`) |
+| `-f, --focus`    | Thematic focus (skips the interactive ask) |
 | `-o, --output`   | Output directory (default: `~/transcripts`) |
+| `--port`         | Prefer this llama-server port (default: auto 8000 → 8080) |
 | `--keep-server`  | Do not stop the llama-server after running |
+
 Note: if the llama-server is already running it won't be stopped by rezmyt.
 
 ## Recommended Alias (add to `~/.bashrc` or `~/.zshrc`)
@@ -93,16 +115,18 @@ For each video you will get:
 - `{title}.txt` — Clean readable transcript
 - `{title}_raw.json` — Complete raw transcript
 - `{title}_info.json` — Video metadata (URL, ID, title, date…)
-- Three summary files:
+- Three summary files (classic):
   - `{title} - Detailed Summary (fr).md`
   - `{title} - Structured Summary (fr).md`
   - `{title} - Bullets Summary (fr).md`
+- Or focused summaries:
+  - `{title} - {keywords} - Detailed Summary (fr).md`
+  - …
 
-All Markdown summaries contain a **clickable YouTube link** at the top.
+All Markdown summaries contain a **clickable YouTube link** at the top. Focused ones also store the focus text in the header.
 
 ---
 
 **Ready to summarize!** 🚀
 
 **Author:** Erwan Devigon
-
