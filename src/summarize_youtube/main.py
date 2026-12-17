@@ -9,7 +9,11 @@ import argparse
 import sys
 from pathlib import Path
 
+from summarize_me_this_text.degrease import ensure_base_text, load_preferred_base_text
 from summarize_me_this_text.focus import ask_focus_theme, suggest_focus_label
+from summarize_me_this_text.qa import ask_run_mode, run_qa_session
+from summarize_me_this_text.source_meta import YoutubeSourceMeta
+from summarize_me_this_text.summarizer import LocalSummarizer
 
 from summarize_youtube.server import LlamaServerError, LlamaServerSession
 from summarize_youtube.summarize import SummarizeError, generate_summaries
@@ -59,6 +63,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help="Prefer this llama-server port (default: auto-detect 8000 then 8080)",
     )
+    parser.add_argument(
+        "--refuse-oversize",
+        action="store_true",
+        help=(
+            "If the transcript exceeds the available context window, refuse "
+            "instead of degreasing into a lean base (default: degrease)"
+        ),
+    )
+    parser.add_argument(
+        "--qa-only",
+        action="store_true",
+        help="Skip summaries; follow-up Q&A on the transcript (or lean base)",
+    )
     return parser.parse_args(argv)
 
 
@@ -103,6 +120,12 @@ def main(argv: list[str] | None = None) -> int:
     print("🎥 rezmyt — YouTube Transcript + Local AI Summary")
     print("=" * 72)
 
+    mode = ask_run_mode("qa" if args.qa_only else None)
+    if mode == "qa":
+        print("➡️  Follow-up Q&A only (no new summaries)\n")
+    else:
+        print("➡️  Summarize (optional Q&A after)\n")
+
     if not args.url:
         args.url = input("\n📎 Paste YouTube URL:\n> ").strip()
     if not args.url:
@@ -112,18 +135,22 @@ def main(argv: list[str] | None = None) -> int:
     args.output.mkdir(parents=True, exist_ok=True)
     print(f"📁 Saving to: {args.output}")
     print(f"   Language: {args.lang}")
-    if args.style:
-        print(f"   Style   : {args.style} (single)")
-    else:
-        print("   Style   : ALL 3 (detailed + structured + bullets)")
+    if mode == "summarize":
+        if args.style:
+            print(f"   Style   : {args.style} (single)")
+        else:
+            print("   Style   : ALL 3 (detailed + structured + bullets)")
 
-    # Ask focus immediately — before transcript / server wait
-    focus = ask_focus_theme(args.focus)
-    if focus:
-        print(f"🎯 Focus: {focus}")
-    print()
+    focus = None
+    if mode == "summarize":
+        focus = ask_focus_theme(args.focus)
+        if focus:
+            print(f"🎯 Focus: {focus}")
+        print()
+    elif args.focus:
+        focus = args.focus.strip() or None
 
-    # 1. Transcript
+    # 1. Transcript (reuse / refresh under output dir)
     print("📥 Fetching clean transcript...")
     try:
         transcript_file = fetch_transcript(args.url, args.output)
@@ -132,11 +159,26 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     title = transcript_file.stem
-    transcript_text = transcript_file.read_text(encoding="utf-8")
-    if len(transcript_text.strip()) < 50:
+    try:
+        preferred, label = load_preferred_base_text(
+            transcript_file,
+            output_dir=transcript_file.parent,
+            language=args.lang,
+        )
+    except OSError as e:
+        print(f"❌ Cannot read transcript: {e}")
+        return 1
+
+    if len(preferred.strip()) < 50:
+        # Fall back to raw transcript file if lean base was empty/broken.
+        transcript_text = transcript_file.read_text(encoding="utf-8")
+        preferred, label = transcript_text, transcript_file.name
+    if len(preferred.strip()) < 50:
         print("❌ Transcript too short / empty.")
         return 1
     print(f"   ✅ Transcript loaded: {transcript_file.name}")
+    if label != transcript_file.name:
+        print(f"   📎 Using lean base: {label}")
 
     # 2. Server (prefer healthy existing instance)
     ports = (args.port,) if args.port else (8000, 8080)
@@ -149,6 +191,41 @@ def main(argv: list[str] | None = None) -> int:
 
     exit_code = 0
     try:
+        summarizer = LocalSummarizer(base_url=session.base_url)
+        print(f"   API    : {session.base_url}")
+
+        try:
+            base_text = ensure_base_text(
+                summarizer,
+                preferred,
+                output_dir=transcript_file.parent,
+                source_stem=title,
+                source_name=transcript_file.name,
+                language=args.lang,
+                title=title,
+                refuse_oversize=args.refuse_oversize,
+            )
+        except SummarizeError as e:
+            print(f"❌ {e}")
+            return 1
+
+        yt_meta = YoutubeSourceMeta(url=args.url, title=title)
+
+        if mode == "qa":
+            print("\n💬 Follow-up Q&A (skipping summaries)")
+            run_qa_session(
+                summarizer,
+                base_text,
+                title=title,
+                language=args.lang,
+                output_dir=transcript_file.parent,
+                focus=focus,
+                focus_label=None,
+                source_name=transcript_file.name,
+                youtube=yt_meta,
+            )
+            return 0
+
         focus_label = None
         if focus:
             print("🏷️  Asking model for filename keywords...")
@@ -158,13 +235,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"   File label: {focus_label}")
 
         styles = (args.style,) if args.style else None
-        label = args.style if args.style else "3 summaries (detailed + structured + bullets)"
-        print(f"\n🤖 Generating {label}...")
-        print(f"   API    : {session.base_url}")
+        label_sum = (
+            args.style
+            if args.style
+            else "3 summaries (detailed + structured + bullets)"
+        )
+        print(f"\n🤖 Generating {label_sum}...")
 
         try:
             summaries = generate_summaries(
-                transcript_text,
+                base_text,
                 title=title,
                 language=args.lang,
                 base_url=session.base_url,
@@ -189,15 +269,28 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(f"✅ Saved → {path.name}")
 
-        print("\n✅ Success!")
+        print("\n✅ Success! Summaries ready — optional follow-up questions")
+        run_qa_session(
+            summarizer,
+            base_text,
+            title=title,
+            language=args.lang,
+            output_dir=transcript_file.parent,
+            focus=focus,
+            focus_label=focus_label,
+            source_name=transcript_file.name,
+            youtube=yt_meta,
+        )
     except KeyboardInterrupt:
         print("\n❌ Interrupted.")
         exit_code = 130
     finally:
+        # Free summarizer VRAM before offering to restore Pepper-X etc.
         if args.keep_server:
             print("🔄 Server kept running (--keep-server)")
         else:
             session.close()
+        session.offer_restart_suspended()
 
     return exit_code
 
